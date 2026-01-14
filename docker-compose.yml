@@ -1,0 +1,51 @@
+services:
+  mcp-server:
+    build: ./mcp-server
+    stdin_open: true
+    tty: true
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/snowflake_docs
+      - EMBEDDING_PROVIDER=ollama
+      - OLLAMA_URL=http://host.docker.internal:11434
+      - OLLAMA_MODEL=nomic-embed-text
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  scraper:
+    build: ./scraper
+    network_mode: host
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@localhost:5433/snowflake_docs
+      - EMBEDDING_PROVIDER=ollama
+      - OLLAMA_URL=http://localhost:11434
+      - OLLAMA_MODEL=nomic-embed-text
+      - SCRAPE_RATE_LIMIT_MS=500
+      - SCRAPE_MAX_PAGES=500
+    volumes:
+      - ./data:/app/data
+    profiles:
+      - scrape
+
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: snowflake_docs
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./mcp-server/src/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
